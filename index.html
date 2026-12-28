@@ -196,7 +196,7 @@ body.selecting #boardWrap{outline:3px solid #ffd60a;outline-offset:3px;
 .classicPedal .dots .importLed.on{background:#fff}
 .dots .importLed:nth-child(2).on{background:#2f9bff;box-shadow:0 0 10px rgba(47,155,255,.95)}
 .classicPedal .dots .importLed:nth-child(2).on{background:#2f9bff}
-</style></head><body>
+#boardWrap.switch{background:linear-gradient(#2a2a2e,#17171a);border:2px solid #444}#boardWrap.switch #boardTitle{color:#aaa}#boardWrap.switch .board{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;height:auto;min-height:0}.switchBtn{position:relative;height:104px;margin:0;border-radius:12px;background:linear-gradient(#26262a,#101012);color:#ddd;border:1px solid #000;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0 0 12px;touch-action:none;user-select:none;-webkit-user-select:none}.switchBtn.sel{outline:3px solid #f90;outline-offset:-3px}.switchBtn.playing{background:linear-gradient(#ffb347,#f60);color:#000}.switchBtn.next{outline:5px solid #2eff6a;outline-offset:-5px}.switchBtn.next2{outline:3px solid #ffd60a;outline-offset:-3px}.switchBtn.wrong{outline:5px solid #ff3b30;outline-offset:-5px}.switchBtn.off{opacity:.35;filter:grayscale(1)}#midiMapInfo{color:#9fdcff;margin-top:8px;line-height:1.5}</style></head><body>
 <div id="topRow"><div id="lcdName">Preset</div></div>
 <div id="boardWrap" class="step"><div id="boardTitle">MODERN</div><div id="faceStrip"></div><div class="board" id="board"></div></div>
 <div id="modeBar">
@@ -264,12 +264,12 @@ body.selecting #boardWrap{outline:3px solid #ffd60a;outline-offset:3px;
 <div id="folder"></div></div>
 <div class="faceBar"><span>FACE:</span>
 <button class="faceBtn" data-face="modern">MODERN</button>
-<button class="faceBtn" data-face="classic">CLASSIC</button></div>
+<button class="faceBtn" data-face="classic">CLASSIC</button> <button class="faceBtn" data-face="switch">SWITCH</button></div>
 <div class="panel"><button id="midiBtn">CONNECT MIDI</button> <span id="midiMsg"></span>
 <p><b>Calibration:</b> <button id="midiDown">−</button>
 <b id="midiShiftVal" style="font-size:20px">0</b> <button id="midiUp">+</button>
 <span id="midiLast" style="color:#9fdcff"></span><br>
-<span style="color:#888">If you step on E and F# comes in, set calibration to −2.</span></p>
+<span style="color:#888">If you step on E and F# comes in, set calibration to −2.</span></p><p><b>MIDI Learn:</b> <select id="learnTarget"><option value="pedal">Selected pedal</option><option value="next">NEXT CUE</option><option value="stop">STOP ALL</option><option value="volume">Expression: VOLUME</option></select> <button id="learnBtn">LEARN</button> <button id="learnAllBtn">LEARN ALL</button> <button id="clearMapBtn">CLEAR MAP</button></p><div id="midiMapInfo"></div>
 </div>
 </div>
 <div class="panel" id="savePanel" style="display:none"><div class="viewTitle">SAVE</div>
@@ -393,9 +393,9 @@ const touchHeld=new Map();
 addEventListener('pointerup',e=>{if(touchHeld.has(e.pointerId)){noteOffPedal(touchHeld.get(e.pointerId));touchHeld.delete(e.pointerId);}});
 addEventListener('pointercancel',e=>{if(touchHeld.has(e.pointerId)){noteOffPedal(touchHeld.get(e.pointerId));touchHeld.delete(e.pointerId);}});
 addEventListener('blur',()=>{[...touchHeld.values()].forEach(i=>noteOffPedal(i));touchHeld.clear();});
-let face='modern';try{face=localStorage.getItem('samplerFace')==='classic'?'classic':'modern';}catch(e){}
+let face='modern';try{face=['classic','switch'].includes(localStorage.getItem('samplerFace'))?localStorage.getItem('samplerFace'):'modern';}catch(e){}
 const FACES={modern:{cls:'step',title:'MODERN',strip:''},
- classic:{cls:'classic',title:'CLASSIC',strip:''}};
+ classic:{cls:'classic',title:'CLASSIC',strip:''},switch:{cls:'switch',title:'SWITCH',strip:''}};
 function setFace(f){if(!FACES[f])f='modern';face=f;
  try{localStorage.setItem('samplerFace',f);}catch(e){}
  document.querySelectorAll('.faceBtn').forEach(b=>b.classList.toggle('on',b.dataset.face===f));
@@ -826,7 +826,7 @@ function isPlaying(p){return voices.some(v=>v.pedal===p);}
 let builtFace=null;
 function draw(){const box=document.getElementById('board');
  if(builtFace!==face||!box.children.length){builtFace=face;
-  if(face==='classic')drawClassic();else drawModern();return;}
+  if(face==='classic')drawClassic();else if(face==='switch')drawSwitch();else drawModern();return;}
  box.querySelectorAll('[data-i]').forEach(b=>{const i=+b.dataset.i;const L=layers[noteOf(i)]||[];
   b.classList.toggle('sel',i===sel);
   b.classList.toggle('playing',isPlaying(i));
@@ -842,6 +842,15 @@ function draw(){const box=document.getElementById('board');
   const pn=b.querySelector('.pname');if(pn)pn.textContent=noteOf(i)!==i?'pedal '+NAMES[i]:'';});
  box.querySelectorAll('[data-label]').forEach(el=>{const i=+el.dataset.label;
   el.classList.toggle('off',!pedalMap[i].on);});}
+
+function drawSwitch(){const box=document.getElementById('board');box.innerHTML='';
+ let list=[];try{list=[...new Set((JSON.parse(localStorage.getItem('samplerMidiMap')||'[]')).filter(m=>m.target&&m.target.kind==='pedal').map(m=>m.target.i))];}catch(e){}
+ if(!list.length)list=Array.from({length:13},(_,i)=>i);
+ list.forEach(i=>{const b=document.createElement('button');const L=layers[noteOf(i)]||[];
+  b.dataset.i=i;b.className='switchBtn'+(i===sel?' sel':'')+(isPlaying(i)?' playing':'')+(pedalMap[i].on?'':' off')+seqClass(i);
+  b.innerHTML='<span class="dots"><span class="importLed'+(L[0]?' on':'')+'"></span><span class="importLed'+(L[1]?' on':'')+'"></span></span><b class="noteName">'+(pedalMap[i].on?NAMES[noteOf(i)]:'OFF')+'</b><span class="pname"></span>';
+  b.onpointerdown=e=>{e.preventDefault();sel=i;showNames();if(mode==='select'){openNoteMenu(i);touchHeld.set(e.pointerId,i);noteOn(noteOf(i),i,true);}else{touchHeld.set(e.pointerId,i);draw();noteOnPedal(i);}};
+  b.oncontextmenu=e=>e.preventDefault();box.appendChild(b);});}
 function pedalBtn(i,cls,left,width,height,top){const b=document.createElement('button');const L=layers[noteOf(i)]||[];
  b.dataset.i=i;
  b.className=cls+(i===sel?' sel':'')+(isPlaying(i)?' playing':'')+(isShotOn(i)?' shotOn':'')+(pedalMap[i].on?'':' off')+seqClass(i);
@@ -951,6 +960,33 @@ document.getElementById('copyAll').onclick=()=>{const L=layers[noteOf(sel)]||[];
 const KEYS='awsedftgyhujk';
 addEventListener('keydown',e=>{const i=KEYS.indexOf(e.key.toLowerCase());if(i>=0&&!e.repeat)noteOnPedal(i);});
 addEventListener('keyup',e=>{const i=KEYS.indexOf(e.key.toLowerCase());if(i>=0)noteOffPedal(i);});
+
+let midiMap=[];try{midiMap=JSON.parse(localStorage.getItem('samplerMidiMap')||'[]');}catch(e){}
+let learnQueue=null;const midiHeld=new Set(),pcHeld=new Set();
+function mapLabel(m){const t=m.target.kind==='pedal'?NAMES[m.target.i]:m.target.kind.toUpperCase();return t+' \u2190 '+(m.type==='note'?'Note '+m.num:m.type.toUpperCase()+' '+m.num)+' ch'+(m.ch+1);}
+function mapInfo(){const el=document.getElementById('midiMapInfo');if(el)el.textContent=midiMap.length?midiMap.map(mapLabel).join(' \u00b7 '):'No learned switches yet. Notes still work with calibration.';}
+function saveMap(){try{localStorage.setItem('samplerMidiMap',JSON.stringify(midiMap));}catch(e){}mapInfo();if(face==='switch'){builtFace='';draw();}}
+function learnPrompt(){if(!learnQueue||!learnQueue.length){learnQueue=null;msg('MIDI Learn done.');return;}const t=learnQueue[0];msg('MIDI Learn: press the switch for '+(t.kind==='pedal'?NAMES[t.i]:t.kind.toUpperCase())+'\u2026');}
+document.getElementById('learnBtn').onclick=()=>{const v=document.getElementById('learnTarget').value;learnQueue=[v==='pedal'?{kind:'pedal',i:sel}:{kind:v}];learnPrompt();};
+document.getElementById('learnAllBtn').onclick=()=>{if(learnQueue){learnQueue=null;msg('MIDI Learn cancelled.');return;}learnQueue=Array.from({length:13},(_,i)=>({kind:'pedal',i}));learnPrompt();};
+document.getElementById('clearMapBtn').onclick=()=>{if(confirm('Clear all learned MIDI switches?')){midiMap=[];saveMap();msg('MIDI map cleared.');}};
+function fireTarget(t,on){if(t.kind==='pedal'){if(on)noteOnPedal(t.i);else noteOffPedal(t.i);}else if(!on)return;else if(t.kind==='next'){if(seq.length)noteOnPedal(seq[seqPos]);else msg('No sequence recorded.');}else if(t.kind==='stop')stopAllNotes();}
+function handleMidi(data){const st=data[0],num=data[1],val=data[2];const cmd=st&0xf0,ch=st&0x0f;let type=null,on=false,off=false;
+ if(cmd===0x90&&val>0){type='note';on=true;}else if(cmd===0x80||(cmd===0x90&&val===0)){type='note';off=true;}
+ else if(cmd===0xb0){type='cc';on=val>=64;off=val<64;}else if(cmd===0xc0){type='pc';on=true;}
+ if(!type)return;
+ document.getElementById('midiLast').textContent='MIDI in '+type.toUpperCase()+' '+num+(type==='pc'?'':' val '+val)+' ch'+(ch+1);
+ if(learnQueue&&learnQueue.length){const t=learnQueue[0];if(t.kind==='volume'&&type!=='cc')return;if(!on&&t.kind!=='volume')return;
+  midiMap=midiMap.filter(m=>!(m.target.kind===t.kind&&m.target.i===t.i));midiMap.push({type:type,ch:ch,num:num,target:t});learnQueue.shift();saveMap();learnPrompt();return;}
+ let matched=false;
+ midiMap.forEach(m=>{if(m.type!==type||m.ch!==ch||m.num!==num)return;matched=true;
+  if(m.target.kind==='volume'){if(type==='cc'){audio();if(master)master.gain.value=.9*val/127;}return;}
+  const key=type+ch+'-'+num+'-'+m.target.kind+'-'+(m.target.i===undefined?'':m.target.i);
+  if(type==='pc'){if(pcHeld.has(key)){pcHeld.delete(key);fireTarget(m.target,false);}else{pcHeld.add(key);fireTarget(m.target,true);}return;}
+  if(on){if(midiHeld.has(key)){midiHeld.delete(key);fireTarget(m.target,false);}else{midiHeld.add(key);fireTarget(m.target,true);}}
+  else if(off&&midiHeld.has(key)){midiHeld.delete(key);fireTarget(m.target,false);}});
+ if(matched||type!=='note')return;const i=num-48+midiShift;if(i<0||i>12)return;if(on)noteOnPedal(i);else if(off)noteOffPedal(i);}
+mapInfo();
 let midiShift=0;try{midiShift=+localStorage.getItem('midiShift')||0;}catch(e){}
 function midiShiftShow(){document.getElementById('midiShiftVal').textContent=
  midiShift>0?'+'+midiShift:''+midiShift;}
@@ -962,14 +998,7 @@ midiShiftShow();
 document.getElementById('midiBtn').onclick=async()=>{audio();
  if(!navigator.requestMIDIAccess){document.getElementById('midiMsg').textContent='This browser has no MIDI. Use Chrome.';return;}
  try{const acc=await navigator.requestMIDIAccess();let n=0;
-  acc.inputs.forEach(inp=>{n++;inp.onmidimessage=m=>{const[st,note,vel]=m.data;
-   const i=note-48+midiShift;
-   if((st&0xf0)===0x90&&vel>0)document.getElementById('midiLast').textContent=
-    'MIDI in '+midiName(note)+' ('+note+') → pedal '+
-    (i>=0&&i<=12?NAMES[i]:'out of range');
-   if(i<0||i>12)return;
-   if((st&0xf0)===0x90&&vel>0)noteOnPedal(i);
-   if((st&0xf0)===0x80||((st&0xf0)===0x90&&vel===0))noteOffPedal(i);};});
+  acc.inputs.forEach(inp=>{n++;inp.onmidimessage=m=>handleMidi(m.data);});
   document.getElementById('midiMsg').textContent=n?'MIDI connected ('+n+' input)':'No MIDI controller found.';
  }catch(e){document.getElementById('midiMsg').textContent='MIDI not authorized.';}};
 showNames();setFace(face);loadAll();
