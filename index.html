@@ -282,6 +282,7 @@ body.selecting #boardWrap{outline:3px solid #ffd60a;outline-offset:3px;
 <button id="seqClear">DELETE</button></div>
 <div class="lcdRow"><input id="presetName" placeholder="Preset name (e.g. Time)">
 <button id="savePreset">SAVE</button></div>
+<div class="lcdRow"><button id="exportBackup">EXPORT</button><button id="importBackup">IMPORT</button><input type="file" id="backupFile" accept=".json,application/json" hidden></div>
 </div>
 <div class="panel" id="livePanel" style="display:none"><div class="viewTitle">LIVE</div><div id="liveList"></div><div class="lcdRow"><select id="presetList"><option value="">— saved presets —</option></select>
 <button id="loadPreset">LOAD</button><button id="deletePreset">DELETE</button></div></div>
@@ -337,9 +338,13 @@ document.getElementById('seqRec').onclick=()=>{
 document.getElementById('seqGuideBtn').onclick=()=>{seqGuide=!seqGuide;seqWrong=-1;seqShow();draw();};
 document.getElementById('seqRestart').onclick=()=>{seqPos=0;seqWrong=-1;seqShow();draw();
  msg(seq.length?'Sequence from the start: next is '+NAMES[seq[0]]+'.':'No sequence recorded.');};
-document.getElementById('seqUndo').onclick=()=>{if(seq.length)seq.pop();
- if(seqPos>seq.length)seqPos=seq.length;if(seqPos>=seq.length&&seq.length&&!seqRec)seqPos=0;
- saveAssign();seqShow();draw();};
+document.getElementById('seqUndo').onclick=()=>{
+ if(!seq.length){msg('Nothing to undo.');return;}
+ const removed=seq.pop();seqWrong=-1;
+ if(seqRec)seqPos=seq.length;
+ else if(seqPos>=seq.length)seqPos=0;
+ saveAssign();seqShow();draw();
+ msg('Removed '+NAMES[removed]+'. '+seq.length+' note(s)'+(seqRec?'. Keep recording.':'.'));};
 document.getElementById('seqClear').onclick=()=>{seq=[];seqPos=0;seqRec=false;seqWrong=-1;
  saveAssign();seqShow();draw();msg('Sequence deleted.');};
 function setMode(m){mode=m;pickingFromFolder=false;document.body.classList.toggle('selecting',m==='select');
@@ -1001,5 +1006,38 @@ document.getElementById('midiBtn').onclick=async()=>{audio();
   acc.inputs.forEach(inp=>{n++;inp.onmidimessage=m=>handleMidi(m.data);});
   document.getElementById('midiMsg').textContent=n?'MIDI connected ('+n+' input)':'No MIDI controller found.';
  }catch(e){document.getElementById('midiMsg').textContent='MIDI not authorized.';}};
+
+function blobToDataUrl(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob);});}
+function remapData(data,map){const out={};for(const i in (data||{}))out[i]=(data[i]||[]).map(a=>a?Object.assign({},a,{soundId:map[a.soundId]}):null);return out;}
+document.getElementById('exportBackup').onclick=async()=>{
+ try{msg('Preparing backup…');
+  const allSounds=await idbAll()||[],outSounds=[];
+  for(const snd of allSounds)outSounds.push({id:snd.id,name:snd.name,type:snd.blob?snd.blob.type:'',data:await blobToDataUrl(snd.blob)});
+  const backup={app:'Sampler Performer',version:1,exportedAt:new Date().toISOString(),sounds:outSounds,
+   presets:await presetList(),current:{data:serializeLayers(),pedals:pedalMap,seq:[...seq],preset:currentPreset.replace(' *','')},
+   midiMap:midiMap,face:face,midiShift:midiShift};
+  const file=new File([JSON.stringify(backup)],'sampler-performer-backup.json',{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Sampler Performer backup'});}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+  msg('Backup exported: '+outSounds.length+' sound(s), '+backup.presets.length+' preset(s).');
+ }catch(e){if(e&&e.name==='AbortError')msg('Export cancelled.');else msg('Could not export backup.');}};
+document.getElementById('importBackup').onclick=()=>document.getElementById('backupFile').click();
+document.getElementById('backupFile').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ try{const backup=JSON.parse(await file.text());
+  if(!backup||backup.app!=='Sampler Performer'||!Array.isArray(backup.sounds))throw new Error('bad');
+  if(!confirm('Import backup?\n\nSounds will be added. Presets with the same name will be replaced. Current setup and MIDI map will be replaced.'))return;
+  msg('Importing backup…');stopAllNotes();const map={};
+  for(const snd of backup.sounds){const blob=await (await fetch(snd.data)).blob();
+   map[snd.id]=await idbAdd({name:snd.name,blob:blob});}
+  for(const pr of (backup.presets||[])){pr.data=remapData(pr.data,map);await tx('presets','readwrite',st=>st.put(pr));}
+  if(backup.current)await tx('assign','readwrite',st=>st.put({id:'map',data:remapData(backup.current.data,map),pedals:backup.current.pedals,seq:backup.current.seq||[]}));
+  midiMap=Array.isArray(backup.midiMap)?backup.midiMap:[];saveMap();
+  if(Number.isFinite(backup.midiShift)){midiShift=backup.midiShift;document.getElementById('midiShiftVal').textContent=midiShift;}
+  currentPreset='';document.getElementById('presetName').value='';
+  await loadAll();if(backup.face)setFace(backup.face);
+  msg('Backup imported: '+backup.sounds.length+' sound(s), '+(backup.presets||[]).length+' preset(s).');
+ }catch(err){msg('Could not import that backup file.');}};
+
 showNames();setFace(face);loadAll();
 </script></body></html>
